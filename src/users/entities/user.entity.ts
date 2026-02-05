@@ -1,8 +1,4 @@
-import {
-   Column,
-   Entity,
-   PrimaryGeneratedColumn
-} from 'typeorm';
+import { Column, CreateDateColumn, Entity, PrimaryGeneratedColumn } from 'typeorm';
 
 @Entity()
 export class User {
@@ -16,11 +12,23 @@ export class User {
    email: string;
 
    @Column({ default: 'user' })
-   rol: string;
+   rol?: string;
 
    @Column('boolean', { default: true })
    isActive: boolean;
 
-   @Column({ select: false, nullable: false })
-   password: string;
+   @Column({ select: false, nullable: true })
+   password?: string;
+
+   @Column('text', { nullable: true })
+   photo?: string;
+
+   @Column('text', { nullable: true })
+   phone?: string;
+
+   @CreateDateColumn()
+   createdAt: Date;
+
+   @Column('text', { nullable: false })
+   region: string;
 }

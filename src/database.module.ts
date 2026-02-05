@@ -3,6 +3,11 @@ import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 
+/**
+* Módulo de configuración de la base de datos.
+* Utiliza TypeORM con PostgreSQL y carga variables de entorno usando ConfigModule.
+* La opción 'synchronize: true' solo debe usarse en desarrollo.
+*/
 @Module({
    imports: [
       ConfigModule.forRoot({ isGlobal: true }),
@@ -17,7 +22,7 @@ import { ConfigModule, ConfigService } from '@nestjs/config';
             password   : configService.get('DB_PASSWORD'),
             database   : configService.get('DB_NAME'),
             entities   : [join(__dirname, '**', '*.entity.{ts,js}')],
-            synchronize: true,
+            synchronize: true, // Solo para desarrollo, no usar en producción
          }),
       }),
    ],
