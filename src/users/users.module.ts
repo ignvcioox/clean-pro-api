@@ -1,14 +1,14 @@
 import { Module } from '@nestjs/common';
-import { TypeOrmModule } from '@nestjs/typeorm';
+import { PassportModule } from '@nestjs/passport';
+
+import { UsersController } from '@/src/users/users.controller';
 
 import { UsersService } from '@/src/users/users.service';
 
-import { User } from '@/src/users/entities/user.entity';
-
 @Module({
-   imports    : [TypeOrmModule.forFeature([User])],
-   providers  : [UsersService],
-   controllers: [],
-   exports    : [UsersService],
+  imports: [PassportModule.register({ defaultStrategy: 'jwt' })],
+  controllers: [UsersController],
+  providers: [UsersService],
+  exports: [UsersService],
 })
-export class UsersModule { }
+export class UsersModule {}

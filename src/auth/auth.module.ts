@@ -1,38 +1,33 @@
 import { Module } from '@nestjs/common';
-import { PassportModule } from '@nestjs/passport';
-import { TypeOrmModule } from '@nestjs/typeorm';
+import { ConfigModule } from '@nestjs/config';
 import { JwtModule } from '@nestjs/jwt';
-import { ConfigModule, ConfigService } from '@nestjs/config';
+import { PassportModule } from '@nestjs/passport';
 
 import { AuthService } from '@/src/auth/auth.service';
 import { AuthController } from '@/src/auth/auth.controller';
-import { JwtStrategy } from '@/src/auth/strategies/jwt.strategy';
-import { User } from '@/src/users/entities/user.entity';
 import { UsersModule } from '@/src/users/users.module';
 
-import googleOauthConfig from '@/src/auth/config/google-oauth.config';
+import { JwtStrategy } from '@/src/auth/strategies/jwt.strategy';
 import { GoogleStrategy } from '@/src/auth/strategies/google.strategy';
 
+import googleOauthConfig from '@/src/config/google-oauth.config';
+import { AuthTokenConfig } from '@/src/config/auth-token.config';
+import { SessionModule } from '@/src/sessions/sessions.module';
+import { MailModule } from '../mail/mail.module';
+
 @Module({
-   imports: [
-      UsersModule,
-      TypeOrmModule.forFeature([User]),
-      ConfigModule.forFeature(googleOauthConfig),
-      PassportModule.register({ defaultStrategy: 'jwt' }),
-      JwtModule.registerAsync({
-         useFactory: async (configService: ConfigService) => ({
-            global: true,
-            secret: configService.get<string>('JWT_SECRET'),
-            signOptions: { expiresIn: '1h' },
-         }),
-         inject: [ConfigService],
-      })
-   ],
-   controllers: [AuthController],
-   providers: [
-      AuthService,
-      JwtStrategy,
-      GoogleStrategy,
-   ]
+  imports: [
+    UsersModule,
+    SessionModule,
+    MailModule,
+    ConfigModule.forFeature(googleOauthConfig),
+    PassportModule.register({ defaultStrategy: 'jwt' }),
+    JwtModule.registerAsync({
+      imports: [ConfigModule],
+      useClass: AuthTokenConfig,
+    }),
+  ],
+  controllers: [AuthController],
+  providers: [AuthService, JwtStrategy, GoogleStrategy],
 })
-export class AuthModule { }
+export class AuthModule {}

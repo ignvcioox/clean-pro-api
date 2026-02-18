@@ -1,155 +1,79 @@
-import {
-   Body,
-   Controller,
-   Delete,
-   Get,
-   Post,
-   Req,
-   Res,
-   UseGuards
-} from '@nestjs/common';
-
-import { ApiBody, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
-
-import { type Response } from 'express';
+import { Body, Controller, Get, Post, Req, Res, UseGuards } from '@nestjs/common';
+import type { Request, Response } from 'express';
 
 import { AuthService } from '@/src/auth/auth.service';
-import { LoginUserDto } from '@/src/auth/dto/login-user.dto';
-import { CreateUserDto } from '@/src/auth/dto/create-user.dto';
-import { User } from '@/src/users/entities/user.entity';
+import { SessionsService } from '@/src/sessions/sessions.service';
 
 import { Auth } from '@/src/auth/decorators/auth.decorator';
 import { GetUser } from '@/src/auth/decorators/get-user.decorator';
-import { GoogleAuthGuard } from './guards/google-auth.guard';
-import { getRegionIp } from './helpers/get-region-ip';
+import { GoogleAuthGuard } from '@/src/auth/guards/google-auth.guard';
 
+import { CreateUserDto } from '@/src/auth/dto/create-user.dto';
+import { LoginUserDto } from '@/src/auth/dto/login-user.dto';
 
-@ApiTags('Authentication')
+import { clearAuthCookies, setAuthCookies } from '@/src/auth/helpers/auth-cookies';
+import type { UserPayload } from '@/src/auth/interfaces/user-payload.interface';
+import type { User } from '@/src/common/interfaces/user.interface';
+import { VerifyEmailDto } from './dto/verify-email.dto';
+
 @Controller('auth')
 export class AuthController {
+  constructor(
+    private readonly authService: AuthService,
+    private readonly sessionsService: SessionsService,
+  ) {}
 
-   constructor(
-      private readonly authService: AuthService,
-   ) { }
+  @Post('sign-in')
+  async signIn(@Body() loginUserDto: LoginUserDto, @Res({ passthrough: true }) res: Response, @Req() request: Request) {
+    const { token, message, user } = await this.authService.signIn(loginUserDto, request);
+    setAuthCookies(res, token, user.roles);
+    return {
+      success: true,
+      message: message,
+      user: user,
+    };
+  }
 
-   // Controlador de Login de usuario, retorna token en cookie httpOnly
-   @Post('sign-in')
-   @ApiOperation({ summary: 'User login' })
-   @ApiBody({ type: LoginUserDto })
-   @ApiResponse({ status: 200, description: 'Successful login.' })
-   @ApiResponse({ status: 401, description: 'Invalid credentials.' })
-   async signIn(@Body() loginUserDto: LoginUserDto, @Res({ passthrough: true }) res: Response) {
+  @Post('sign-up')
+  async signUp(@Body() createUserDto: CreateUserDto) {
+    return await this.authService.signUp(createUserDto);
+  }
 
-      const result = await this.authService.signIn(loginUserDto);
+  @Post('verify-email')
+  async verifyEmail(@Body() verifyEmailDto: VerifyEmailDto, @Res({ passthrough: true }) res: Response) {
+    const { token, user, message } = await this.authService.verifyEmail(verifyEmailDto);
+    setAuthCookies(res, token, user.roles);
+    return {
+      success: true,
+      message,
+      user,
+    };
+  }
 
-      res.cookie('auth_token', result.token, {
-         httpOnly: true,
-         secure: false,
-         maxAge: 24 * 60 * 60 * 1000,
-         sameSite: 'lax',
-      });
+  @UseGuards(GoogleAuthGuard)
+  @Get('google')
+  googleLogin() {}
 
-      return {
-         success: true,
-         message: result.message,
-         user: result.user,
-      };
-   }
+  @UseGuards(GoogleAuthGuard)
+  @Get('google/callback')
+  async googleCallback(@Req() req: Request & { user: User }, @Res({ passthrough: true }) res: Response) {
+    const { accessToken, user } = await this.authService.signInWithGoogle(req.user);
+    setAuthCookies(res, accessToken, user.roles);
+    res.redirect(process.env.FRONTEND_URL || 'http://localhost:3000/');
+  }
 
-   // Controlador de Registro de usuario, retorna token en cookie httpOnly
-   @Post('sign-up')
-   @ApiOperation({ summary: 'User registration' })
-   @ApiBody({ type: CreateUserDto })
-   @ApiResponse({ status: 201, description: 'User successfully registered.' })
-   @ApiResponse({ status: 400, description: 'Bad Request.' })
-   async signUp(
-      @Body() createUserDto: CreateUserDto,
-      @Req() req: any,
-      @Res({ passthrough: true }) res: Response
-   ) {
+  @Post('sign-out')
+  @Auth()
+  async logout(@GetUser() user: UserPayload, @Res({ passthrough: true }) res: Response) {
+    await this.sessionsService.terminateSessionById(user.sessionId, user.id);
+    clearAuthCookies(res);
+    return { success: true, message: 'Sesión cerrada correctamente' };
+  }
 
-      const ip =
-         req.headers['x-forwarded-for']?.toString().split(',')[0] ||
-         req.connection?.remoteAddress ||
-         '';
-
-      createUserDto.region = await getRegionIp(ip);
-
-      const result = await this.authService.signUp(createUserDto);
-
-      res.cookie('auth_token', result.token, {
-         httpOnly: true,
-         secure: false,
-         maxAge: 24 * 60 * 60 * 1000,
-         sameSite: 'lax',
-      });
-
-      return {
-         success: true,
-         message: result.message,
-         user: result.user,
-         token: result.token
-      };
-   }
-
-   @UseGuards(GoogleAuthGuard)
-   @Get('google')
-   googleLogin() { }
-
-
-   @UseGuards(GoogleAuthGuard)
-   @Get('google/callback')
-   async googleCallback(@Req() req, @Res({ passthrough: true }) res: Response) {
-
-      const response = await this.authService.signInWithGoogle(req.user);
-
-      res.cookie('auth_token', response.accessToken, {
-         httpOnly: true,
-         secure: false,
-         maxAge: 24 * 60 * 60 * 1000,
-         sameSite: 'lax',
-      });
-
-      res.redirect(`http://localhost:3001/`);
-   }
-
-   @Auth()
-   @Get('check-status')
-   async checkAuthStatus(@GetUser() user: User) {
-      return { user }
-   }
-
-   @Auth()
-   @Delete('sign-out')
-   async logout(@Res({ passthrough: true }) res: Response) {
-      res.clearCookie('auth_token');
-   }
+  @Auth()
+  @Get('check-status')
+  async checkAuthStatus(@GetUser() user: UserPayload) {
+    await this.sessionsService.updateBrowserActivity(user.id, user.browser, user.os, user.ip);
+    return { user };
+  }
 }
-
-// TODO: Revisar y considerar las siguientes secciones comentadas
-
-/* 
-   @UseGuards(GoogleAuthGuard)
-   @Get('google/callback')
-   async googleCallback(@Req() req, @Res({ passthrough: true }) res) {
-      const response = await this.authService.signInWithGoogle(req.user);
-      res.redirect(`http://localhost:3001/?token=${response.accessToken}`);
-   } 
-*/
-
-/* 
-   const result = await this.authService.checkAuthStatus(user);
-   console.log('Resultado de checkAuthStatus:', result);
-
-   res.cookie('auth_token', result.token, {
-      httpOnly: true,
-      secure: false,
-      maxAge: 24 * 60 * 60 * 1000,
-      sameSite: 'lax',
-   });
-
-   return {
-      user: result.user,
-      token: result.token
-   }; 
-*/

@@ -1,45 +1,55 @@
 import cookieParser from 'cookie-parser';
 
+import { Logger, ValidationPipe } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { NestFactory } from '@nestjs/core';
-import { ValidationPipe } from '@nestjs/common';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 
 import { AppModule } from '@/src/app.module';
 
 async function bootstrap() {
+  const app = await NestFactory.create(AppModule);
+  const logger = new Logger('Bootstrap');
 
-   const app = await NestFactory.create(AppModule);
+  const configService = app.get(ConfigService);
+  const port = configService.get<number>('PORT') || 3000;
 
-   app.use(cookieParser());
+  app.setGlobalPrefix('api');
+  app.use(cookieParser());
 
-   // Aplica validaciones globales para DTOs
-   app.useGlobalPipes(
-      new ValidationPipe({
-         whitelist: true,
-         forbidNonWhitelisted: true,
-         transform: true,
-      }),
-   );
+  // Swagger config for API documentation
+  const config = new DocumentBuilder()
+    .setTitle('Clean Pro API')
+    .setDescription('API documentation for Clean Pro')
+    .setVersion('1.0')
+    .addBearerAuth()
+    .build();
+  const document = SwaggerModule.createDocument(app, config);
+  SwaggerModule.setup('api/docs', app, document);
 
-   // Habilita CORS para permitir solicitudes desde el frontend en localhost:3001
-   app.enableCors({
-      origin: 'http://localhost:3001',
-      methods: 'GET,HEAD,PUT,PATCH,POST,DELETE',
-      credentials: true,
-   });
+  // Global validation pipe for request validation and transformation
+  app.useGlobalPipes(
+    new ValidationPipe({
+      whitelist: true,
+      forbidNonWhitelisted: true,
+      transform: true,
+      transformOptions: {
+        enableImplicitConversion: true,
+      },
+    }),
+  );
 
-   // Configuración de Swagger para la documentación de la API
-   const config = new DocumentBuilder()
-      .setTitle('Clean Pro API')
-      .setDescription('Documentación de la API para Clean Pro')
-      .setVersion('1.0')
-      .addBearerAuth()
-      .build();
+  // CORS configuration to allow requests from the frontend application
+  app.enableCors({
+    origin: configService.get('FRONTEND_URL') || 'http://localhost:3001',
+    methods: 'GET,HEAD,PUT,PATCH,POST,DELETE',
+    credentials: true,
+  });
 
-   const document = SwaggerModule.createDocument(app, config);
-   SwaggerModule.setup('api', app, document);
+  await app.listen(port);
 
-   await app.listen(process.env.PORT ?? 3000);
+  logger.log(`Server is running on http://localhost:${port}/api`);
+  logger.log(`Swagger docs available at http://localhost:${port}/api/docs`);
 }
 
 bootstrap();
