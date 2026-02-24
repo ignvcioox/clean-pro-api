@@ -6,19 +6,22 @@ import { SendVerificationPayload } from '@/src/mail/interfaces/mail-job.interfac
 
 @Processor('mail_queue')
 export class MailProcessor extends WorkerHost {
-   constructor(private readonly mailService: MailService) {
-      super();
-   }
+  constructor(private readonly mailService: MailService) {
+    super();
+  }
 
-   async process(
-      job: Job<SendVerificationPayload, void, string>,
-   ): Promise<any> {
-      const { to, code } = job.data;
-      switch (job.name) {
-         case 'send_verification':
-            return await this.mailService.sendVerificationCode(to, code);
-         default:
-            throw new Error(`Acción no soportada: ${job.name}`);
-      }
-   }
+  async process(job: Job<SendVerificationPayload, void, string>): Promise<any> {
+    const { to, code } = job.data;
+
+    switch (job.name) {
+      case 'send_verification':
+        return await this.mailService.sendVerificationCode(to, code);
+
+      case 'send_recovery_code':
+        return await this.mailService.sendRecoveryCode(to, code);
+
+      default:
+        throw new Error(`Acción no soportada: ${job.name}`);
+    }
+  }
 }

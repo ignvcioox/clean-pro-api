@@ -1,12 +1,4 @@
-import {
-  IsString,
-  IsEmail,
-  MinLength,
-  MaxLength,
-  Matches,
-  IsOptional,
-  IsBoolean,
-} from 'class-validator';
+import { IsString, IsEmail, MinLength, MaxLength, Matches, IsOptional, IsBoolean } from 'class-validator';
 
 export class CreateUserDto {
   @IsString()

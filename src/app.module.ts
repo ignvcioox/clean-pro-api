@@ -1,3 +1,5 @@
+import redisConfig from '@/src/config/redis.config';
+
 import { BullModule } from '@nestjs/bullmq';
 import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
@@ -7,7 +9,6 @@ import { AuthModule } from '@/src/auth/auth.module';
 import { PrismaModule } from '@/src/prisma/prisma.module';
 import { SessionModule } from '@/src/sessions/sessions.module';
 import { UsersModule } from '@/src/users/users.module';
-import redisConfig from './config/redis.config';
 
 @Module({
   imports: [

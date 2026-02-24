@@ -1,8 +1,19 @@
-import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import {
+  ForbiddenException,
+  Injectable,
+  InternalServerErrorException,
+  Logger,
+  NotFoundException,
+} from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
-import { PrismaService } from '@/src/prisma/prisma.service';
+
 import { CreateUserDto } from '@/src/auth/dto/create-user.dto';
-import { User } from 'generated/prisma';
+import { PrismaService } from '@/src/prisma/prisma.service';
+
+import { ValidRoles } from '@/src/common/enums/valid-roles.enum';
+
+import type { User } from '@/src/common/interfaces/user.interface';
+import type { User as PrismaUserModule } from 'generated/prisma';
 
 @Injectable()
 export class UsersService {
@@ -14,78 +25,75 @@ export class UsersService {
     return this.prisma.user.create({ data: createUserDto });
   }
 
-  async findOneByEmail(email: string) {
-    return this.prisma.user.findUnique({ where: { email } });
-  }
-
   async findOneById(id: string) {
     const user = await this.prisma.user.findUnique({ where: { id } });
     if (!user) throw new NotFoundException('Usuario no encontrado');
     return user;
   }
 
-  async findOneByEmailWithPassword(email: string) {
-    return this.prisma.user.findUnique({ where: { email } });
-  }
-
-  async findOneWithVerificationCode(email: string) {
-    return this.prisma.user.findUnique({
-      where: { email },
-      select: {
-        id: true,
-        email: true,
-        verificationCode: true,
-        verificationCodeExpires: true,
-        isEmailVerified: true,
-      },
-    });
-  }
-
   async findAllUsers() {
     return this.prisma.user.findMany({
-      select: {
-        id: true,
-        fullName: true,
-        email: true,
-        roles: true,
-        isActive: true,
-        createdAt: true,
-      },
-      orderBy: {
-        createdAt: 'desc',
-      },
+      select: { id: true, fullName: true, email: true, roles: true, isActive: true, createdAt: true },
+      orderBy: { createdAt: 'desc' },
     });
   }
 
-  async update(id: string, updateData: Partial<User>) {
+  async update(id: string, updateData: Partial<PrismaUserModule>) {
     return this.prisma.user.update({ where: { id }, data: updateData });
   }
 
-  async deleteUser(id: string) {
-    await this.findOneById(id);
-    await this.prisma.user.delete({ where: { id } });
-    return {
-      id,
-      message: 'Usuario eliminado exitosamente',
-    };
+  /**
+   * Elimina un usuario por su ID.
+   * Valida que el solicitante sea Administrador o el dueño de la cuenta.
+   * @param currenUser - Usuario autenticado que realiza la petición.
+   * @throws {ForbiddenException} - Si el usuario no tiene permisos para eliminar la cuenta.
+   * @throws {InternalServerErrorException} - Si el usuario no se pudo eliminar por un error del servidor.
+   */
+  async deleteUser(id: string, currentUser: User) {
+    const userToDelete = await this.findOneById(id);
+
+    const isAdmin = currentUser.roles.includes(ValidRoles.ADMIN);
+    const isOwner = currentUser.id === userToDelete.id;
+
+    if (!isAdmin && !isOwner) throw new ForbiddenException('No tienes permisos para eliminar esta cuenta.');
+
+    try {
+      await this.prisma.user.delete({ where: { id } });
+      return {
+        id,
+        message: 'Usuario eliminado exitosamente',
+      };
+    } catch (error) {
+      this.logger.error(`Hubo un error al eliminar el usuario ${id}`, error);
+      throw new InternalServerErrorException(
+        'No se pudo eliminar el usuario. Por favor, inténtalo de nuevo más tarde.',
+      );
+    }
   }
 
-  // Helper method to delete unverified users whose verification codes have expired.
+  /**
+   * Elimina usuarios no verificados cuyos códigos de verificación han expirado.
+   * @returns {Promise<number>} Número de usuarios eliminados.
+   */
   async deleteUnverifiedExpiredUsers() {
-    const result = await this.prisma.user.deleteMany({
+    const { count } = await this.prisma.user.deleteMany({
       where: {
         isEmailVerified: false,
         verificationCodeExpires: { lt: new Date() },
       },
     });
-    return result.count;
+    return count;
   }
 
-  // Cron job that runs every hour to clean up unverified users whose verification codes have expired.
+  // Tarea que se ejecuta cada hora para limpiar usuarios no verificados cuyo código de verificación ha expirado.
   @Cron(CronExpression.EVERY_HOUR)
   async cleanExpiredUnverifiedUsers() {
-    const deletedCount = await this.deleteUnverifiedExpiredUsers();
-    if (deletedCount > 0)
-      this.logger.warn(`Deleted ${deletedCount} unverified users.`);
+    try {
+      const deletedCount = await this.deleteUnverifiedExpiredUsers();
+      if (deletedCount > 0)
+        this.logger.warn(`Se eliminaron ${deletedCount} usuarios no verificados con códigos expirados.`);
+    } catch (error) {
+      this.logger.error('Hubo un error al eliminar usuarios no verificados expirados', error);
+    }
   }
 }

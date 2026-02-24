@@ -22,14 +22,8 @@ export class GoogleStrategy extends PassportStrategy(Strategy, 'google') {
     });
   }
 
-  async validate(
-    accessToken: string,
-    refreshToken: string,
-    profile: Profile,
-    done: VerifyCallback,
-  ) {
+  async validate(accessToken: string, refreshToken: string, profile: Profile, done: VerifyCallback) {
     try {
-      console.log('Google profile:', profile);
       const user = await this.authService.validateGoogleUser({
         email: profile.emails?.[0]?.value,
         fullName: profile.displayName,

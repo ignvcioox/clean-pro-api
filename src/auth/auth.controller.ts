@@ -10,11 +10,14 @@ import { GoogleAuthGuard } from '@/src/auth/guards/google-auth.guard';
 
 import { CreateUserDto } from '@/src/auth/dto/create-user.dto';
 import { LoginUserDto } from '@/src/auth/dto/login-user.dto';
+import { RecoveryPasswordDto } from '@/src/auth/dto/recovery-password.dto';
+import { VerifyEmailDto } from '@/src/auth/dto/verify-email.dto';
 
 import { clearAuthCookies, setAuthCookies } from '@/src/auth/helpers/auth-cookies';
 import type { UserPayload } from '@/src/auth/interfaces/user-payload.interface';
 import type { User } from '@/src/common/interfaces/user.interface';
-import { VerifyEmailDto } from './dto/verify-email.dto';
+import { ResetPasswordDto } from './dto/reset-password.dto';
+import { ApiSignInDocs } from './docs/auth.swagger';
 
 @Controller('auth')
 export class AuthController {
@@ -24,6 +27,7 @@ export class AuthController {
   ) {}
 
   @Post('sign-in')
+  @ApiSignInDocs()
   async signIn(@Body() loginUserDto: LoginUserDto, @Res({ passthrough: true }) res: Response, @Req() request: Request) {
     const { token, message, user } = await this.authService.signIn(loginUserDto, request);
     setAuthCookies(res, token, user.roles);
@@ -48,6 +52,21 @@ export class AuthController {
       message,
       user,
     };
+  }
+
+  @Post('resend-verification')
+  async resendVerification(@Body('email') email: string) {
+    return this.authService.resendVerificationCode(email);
+  }
+
+  @Post('forgot-password')
+  async recoveryPassword(@Body() recoveryPasswordDto: RecoveryPasswordDto) {
+    return this.authService.recoveryPassword(recoveryPasswordDto);
+  }
+
+  @Post('reset-password')
+  async resetPassword(@Body() dto: ResetPasswordDto) {
+    return this.authService.resetPassword(dto);
   }
 
   @UseGuards(GoogleAuthGuard)

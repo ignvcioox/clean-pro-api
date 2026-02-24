@@ -4,8 +4,8 @@ import { MailService } from '@/src/mail/mail.service';
 import { MailProcessor } from '@/src/mail/mail.processor';
 
 @Module({
-   imports  : [BullModule.registerQueue({ name: 'mail_queue' })],
-   providers: [MailService, MailProcessor],
-   exports  : [MailService, BullModule],
+  imports: [BullModule.registerQueue({ name: 'mail_queue' })],
+  providers: [MailService, MailProcessor],
+  exports: [MailService, BullModule],
 })
 export class MailModule {}

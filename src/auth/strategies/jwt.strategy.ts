@@ -5,6 +5,7 @@ import { PassportStrategy } from '@nestjs/passport';
 import { ExtractJwt, Strategy } from 'passport-jwt';
 import { UsersService } from '@/src/users/users.service';
 import { User } from 'generated/prisma';
+import { PrismaService } from '@/src/prisma/prisma.service';
 
 interface UserWithSession extends User {
   sessionId: string;
@@ -18,9 +19,9 @@ const cookiesExtractor = (request: Request): string | null => {
 @Injectable()
 export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
   constructor(
-    private readonly usersService: UsersService,
+    private readonly prisma: PrismaService,
     configService: ConfigService,
-  ) { 
+  ) {
     super({
       jwtFromRequest: ExtractJwt.fromExtractors([cookiesExtractor]),
       secretOrKey: configService.get<string>('JWT_SECRET'),
@@ -28,7 +29,9 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
   }
 
   async validate(payload: { sub: string; email: string; sessionId: string }): Promise<UserWithSession> {
-    const user = await this.usersService.findOneById(payload.sub);
+    const user = await this.prisma.user.findUnique({
+      where: { id: payload.sub },
+    });
     if (!user) throw new UnauthorizedException('El usuario no tiene un token válido.');
     return {
       ...user,
