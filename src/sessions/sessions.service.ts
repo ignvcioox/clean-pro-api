@@ -37,7 +37,12 @@ export class SessionsService {
   }
 
   // Method to update the last activity timestamp of a session
-  async updateBrowserActivity(userId: string, browser: string, os: string, ip: string) {
+  async updateBrowserActivity(
+    userId: string,
+    browser: string,
+    os: string,
+    ip: string,
+  ) {
     return await this.prisma.sessions.updateMany({
       where: { userId, browser, os, ip },
       data: { lastActivity: new Date() },

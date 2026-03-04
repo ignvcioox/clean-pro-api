@@ -1,27 +1,34 @@
 import * as bcrypt from 'bcryptjs';
 
 import { InjectQueue } from '@nestjs/bullmq';
-import { BadRequestException, Injectable, UnauthorizedException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { Queue } from 'bullmq';
 import { Request } from 'express';
 
 import { MailService } from '@/src/mail/mail.service';
+import { PrismaService } from '@/src/prisma/prisma.service';
 import { SessionsService } from '@/src/sessions/sessions.service';
 
 import { CreateUserDto } from '@/src/auth/dto/create-user.dto';
 import { LoginUserDto } from '@/src/auth/dto/login-user.dto';
-import { VerifyEmailDto } from '@/src/auth/dto/verify-email.dto';
 import { RecoveryPasswordDto } from '@/src/auth/dto/recovery-password.dto';
+import { ResetPasswordDto } from '@/src/auth/dto/reset-password.dto';
+import { VerifyEmailDto } from '@/src/auth/dto/verify-email.dto';
+
+import { mapPrismaUserToUser } from '@/src/common/utils/map.user';
 
 import { GoogleUser } from '@/src/auth/interfaces/google-user.interface';
 import { ValidRoles } from '@/src/common/enums/valid-roles.enum';
-import { AuthResponse } from '@/src/common/interfaces/auth-response.interface';
+import {
+  AuthResponse,
+  RegisterResponse,
+} from '@/src/common/interfaces/auth-response.interface';
 import { User } from '@/src/common/interfaces/user.interface';
-
-import { mapPrismaUserToUser } from '@/src/common/utils/map.user';
-import { ResetPasswordDto } from './dto/reset-password.dto';
-import { PrismaService } from '../prisma/prisma.service';
 
 @Injectable()
 export class AuthService {
@@ -33,16 +40,24 @@ export class AuthService {
     @InjectQueue('mail_queue') private readonly mailQueue: Queue,
   ) {}
 
-  // Method to sign in with email and password
-  async signIn({ email, password }: LoginUserDto, request: Request): Promise<AuthResponse> {
-    //  const user = await this.usersService.findOneByEmailWithPassword(email);
+  // Método para iniciar sesión con email y password
+  async signIn(
+    { email, password }: LoginUserDto,
+    request: Request,
+  ): Promise<AuthResponse> {
     const user = await this.prisma.user.findUnique({ where: { email } });
 
-    if (!user || !user.password) throw new UnauthorizedException('Credenciales inválidas.');
-    if (!user.isEmailVerified) throw new UnauthorizedException('El correo electrónico no ha sido verificado.');
+    if (!user || !user.password)
+      throw new UnauthorizedException('Credenciales inválidas.');
+
+    if (!user.isEmailVerified)
+      throw new UnauthorizedException(
+        'El correo electrónico no ha sido verificado.',
+      );
 
     const isPasswordValid = await bcrypt.compare(password, user.password);
-    if (!isPasswordValid) throw new UnauthorizedException('Credenciales inválidas.');
+    if (!isPasswordValid)
+      throw new UnauthorizedException('Credenciales inválidas.');
 
     const userData = mapPrismaUserToUser(user);
     const session = await this.sessionsService.createSession(userData, request);
@@ -55,11 +70,11 @@ export class AuthService {
     };
   }
 
-  // Method to sign up a new user
-  async signUp(createUserDto: CreateUserDto) {
-    const userExists = await this.prisma.user.findUnique({ where: { email: createUserDto.email } });
+  // Método para registrar un nuevo usuario con fullName, email y password
+  async signUp(createUserDto: CreateUserDto): Promise<RegisterResponse> {
+    const { email, password } = createUserDto;
 
-    if (userExists?.isEmailVerified) throw new BadRequestException('El correo electrónico ya está en uso.');
+    const userExists = await this.prisma.user.findUnique({ where: { email } });
 
     if (userExists) {
       throw new BadRequestException(
@@ -69,7 +84,7 @@ export class AuthService {
       );
     }
 
-    const hashedPassword = await bcrypt.hash(createUserDto.password!, 10);
+    const hashedPassword = await bcrypt.hash(password!, 10);
     const verificationCode = this.generateVerificationCode();
     const expires = this.generateVerificationCodeExpiration();
 
@@ -83,7 +98,7 @@ export class AuthService {
       },
     });
 
-    await this.enqueueVerificationEmail(createUserDto.email, verificationCode);
+    await this.enqueueVerificationEmail(email, verificationCode);
 
     return {
       success: true,
@@ -91,48 +106,56 @@ export class AuthService {
     };
   }
 
-  // Method to verify email with code
+  // Método para verificar el correo electrónico usando el código de verificación
   async verifyEmail({ email, code }: VerifyEmailDto): Promise<AuthResponse> {
-    //  const user = await this.usersService.findOneWithVerificationCode(email);
     const user = await this.prisma.user.findUnique({ where: { email } });
 
     if (!user) throw new BadRequestException('Usuario no encontrado.');
-    if (user.isEmailVerified) throw new BadRequestException('El correo ya ha sido verificado.');
 
-    const isCodeExpired = user.verificationCodeExpires && new Date() > user.verificationCodeExpires;
+    if (user.isEmailVerified)
+      throw new BadRequestException('El correo ya ha sido verificado.');
 
-    if (isCodeExpired) throw new BadRequestException('El código de verificación ha expirado');
-    if (user.verificationCode !== code) throw new BadRequestException('El código de verificación es inválido.');
+    const isCodeExpired =
+      user.verificationCodeExpires && new Date() > user.verificationCodeExpires;
 
-    //  const updatedUser = await this.usersService.update(user.id, {
+    if (isCodeExpired)
+      throw new BadRequestException('El código de verificación ha expirado');
+
+    if (user.verificationCode !== code)
+      throw new BadRequestException('El código de verificación es inválido.');
+
     const updatedUser = await this.prisma.user.update({
       where: { id: user.id },
-      data: { isEmailVerified: true, verificationCode: null, verificationCodeExpires: null },
+      data: {
+        isEmailVerified: true,
+        verificationCode: null,
+        verificationCodeExpires: null,
+      },
     });
 
     const userData = mapPrismaUserToUser(updatedUser);
     const token = await this.generateToken(userData);
 
     return {
-      success: true,
-      message: '¡Correo verificado con éxito!',
       token,
       user: userData,
+      success: true,
+      message: '¡Correo verificado con éxito!',
     };
   }
 
-  // Method to resend verification code
-  async resendVerificationCode(email: string) {
-    //  const user = await this.usersService.findOneByEmail(email);
+  // Método para reenviar el código de verificación a un correo electrónico no verificado
+  async resendVerificationCode(email: string): Promise<RegisterResponse> {
     const user = await this.prisma.user.findUnique({ where: { email } });
 
     if (!user) throw new BadRequestException('Usuario no encontrado.');
-    if (user.isEmailVerified) throw new BadRequestException('El correo ya ha sido verificado.');
+
+    if (user.isEmailVerified)
+      throw new BadRequestException('El correo ya ha sido verificado.');
 
     const verificationCode = this.generateVerificationCode();
     const expires = this.generateVerificationCodeExpiration();
 
-    //  await this.usersService.update(user.id, {
     await this.prisma.user.update({
       where: { id: user.id },
       data: {
@@ -180,16 +203,32 @@ export class AuthService {
   async resetPassword({ email, code, newPassword }: ResetPasswordDto) {
     // Buscamos al usuario por su email
     //  const user = await this.usersService.findOneWithVerificationCode(email);
+    console.log('📩 Recibido en Backend:', {
+      email,
+      code,
+      length: newPassword?.length,
+    });
     const user = await this.prisma.user.findUnique({ where: { email } });
 
     // 1. Validaciones (Guard Clauses)
     if (!user) throw new BadRequestException('Petición inválida.');
 
+    console.log(
+      '🔑 Código en DB:',
+      user.verificationCode,
+      ' | Código enviado:',
+      code,
+    );
+
     if (user.verificationCode !== code) {
-      throw new BadRequestException('El enlace es inválido o ya fue utilizado.');
+      console.log('⚠️ Los códigos no coinciden');
+      throw new BadRequestException(
+        'El enlace es inválido o ya fue utilizado.',
+      );
     }
 
-    const isExpired = user.verificationCodeExpires && new Date() > user.verificationCodeExpires;
+    const isExpired =
+      user.verificationCodeExpires && new Date() > user.verificationCodeExpires;
     if (isExpired) throw new BadRequestException('El enlace ha expirado.');
 
     // 2. Hashear y Guardar
@@ -208,7 +247,7 @@ export class AuthService {
   }
 
   async signInWithGoogle(user: User) {
-    const payload = { sub: user.id, email: user.email };
+    const payload = { sub: user.id, email: user.email, roles: user.roles };
     const accessToken = await this.jwtService.signAsync(payload);
 
     return {
@@ -219,8 +258,9 @@ export class AuthService {
   }
 
   async validateGoogleUser(googleUser: GoogleUser): Promise<User> {
-    //  let userFromDb = await this.usersService.findOneByEmail(googleUser.email);
-    let userFromDb = await this.prisma.user.findUnique({ where: { email: googleUser.email } });
+    let userFromDb = await this.prisma.user.findUnique({
+      where: { email: googleUser.email },
+    });
 
     if (userFromDb) {
       if (googleUser.photo && userFromDb.photo !== googleUser.photo) {
@@ -243,10 +283,15 @@ export class AuthService {
     return newUser as unknown as User;
   }
 
+  // Métodos auxiliares para generación de tokens, códigos de verificación y encolado de emails.
+
   private async generateToken(user: User, sessionId?: string): Promise<string> {
     const isAdmin = user.roles?.includes(ValidRoles.ADMIN);
     const expiresIn = isAdmin ? '1h' : '24h';
-    return this.jwtService.signAsync({ sub: user.id, email: user.email, sessionId }, { expiresIn });
+    return this.jwtService.signAsync(
+      { sub: user.id, email: user.email, roles: user.roles, sessionId },
+      { expiresIn },
+    );
   }
 
   private generateVerificationCode(): string {
@@ -255,7 +300,7 @@ export class AuthService {
 
   private generateVerificationCodeExpiration(): Date {
     const expires = new Date();
-    expires.setMinutes(expires.getMinutes() + 1);
+    expires.setMinutes(expires.getMinutes() + 15);
     return expires;
   }
 

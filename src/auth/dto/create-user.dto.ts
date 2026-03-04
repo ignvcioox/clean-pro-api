@@ -1,4 +1,12 @@
-import { IsString, IsEmail, MinLength, MaxLength, Matches, IsOptional, IsBoolean } from 'class-validator';
+import {
+  IsString,
+  IsEmail,
+  MinLength,
+  MaxLength,
+  Matches,
+  IsOptional,
+  IsBoolean,
+} from 'class-validator';
 
 export class CreateUserDto {
   @IsString()
@@ -14,13 +22,13 @@ export class CreateUserDto {
   @MinLength(6)
   @MaxLength(50)
   @Matches(/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[\W_])[^\s]+$/)
-  password?: string;
+  password: string;
 
-  @IsOptional()
+  /* @IsOptional()
   @IsString()
-  photo?: string;
+  photo?: string; */
 
-  @IsOptional()
+  /* @IsOptional()
   verificationCode?: string;
 
   @IsOptional()
@@ -28,5 +36,5 @@ export class CreateUserDto {
 
   @IsOptional()
   @IsBoolean()
-  isEmailVerified?: boolean;
+  isEmailVerified?: boolean; */
 }

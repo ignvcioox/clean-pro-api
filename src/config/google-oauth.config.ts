@@ -1,6 +1,6 @@
 import { registerAs } from '@nestjs/config';
 
-// Google OAuth configuration using environment variables
+// Configuración para Google OAuth
 export default registerAs('googleOAuth', () => ({
   clientID: process.env.GOOGLE_CLIENT_ID,
   clientSecret: process.env.GOOGLE_CLIENT_SECRET,

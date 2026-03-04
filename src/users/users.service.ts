@@ -11,9 +11,10 @@ import { CreateUserDto } from '@/src/auth/dto/create-user.dto';
 import { PrismaService } from '@/src/prisma/prisma.service';
 
 import { ValidRoles } from '@/src/common/enums/valid-roles.enum';
+import { PaginationDto } from '@/src/common/dto/pagination.dto';
 
 import type { User } from '@/src/common/interfaces/user.interface';
-import type { User as PrismaUserModule } from 'generated/prisma';
+import type { Prisma, User as PrismaUserModule } from 'generated/prisma';
 
 @Injectable()
 export class UsersService {
@@ -31,11 +32,12 @@ export class UsersService {
     return user;
   }
 
-  async findAllUsers() {
-    return this.prisma.user.findMany({
-      select: { id: true, fullName: true, email: true, roles: true, isActive: true, createdAt: true },
-      orderBy: { createdAt: 'desc' },
-    });
+  async findAllUsers(paginationDto: PaginationDto) {
+    return this.getUsersByRole(paginationDto, ValidRoles.USER);
+  }
+
+  async findAllAdmins(paginationDto: PaginationDto) {
+    return this.getUsersByRole(paginationDto, ValidRoles.ADMIN);
   }
 
   async update(id: string, updateData: Partial<PrismaUserModule>) {
@@ -55,7 +57,10 @@ export class UsersService {
     const isAdmin = currentUser.roles.includes(ValidRoles.ADMIN);
     const isOwner = currentUser.id === userToDelete.id;
 
-    if (!isAdmin && !isOwner) throw new ForbiddenException('No tienes permisos para eliminar esta cuenta.');
+    if (!isAdmin && !isOwner)
+      throw new ForbiddenException(
+        'No tienes permisos para eliminar esta cuenta.',
+      );
 
     try {
       await this.prisma.user.delete({ where: { id } });
@@ -91,9 +96,62 @@ export class UsersService {
     try {
       const deletedCount = await this.deleteUnverifiedExpiredUsers();
       if (deletedCount > 0)
-        this.logger.warn(`Se eliminaron ${deletedCount} usuarios no verificados con códigos expirados.`);
+        this.logger.warn(
+          `Se eliminaron ${deletedCount} usuarios no verificados con códigos expirados.`,
+        );
     } catch (error) {
-      this.logger.error('Hubo un error al eliminar usuarios no verificados expirados', error);
+      this.logger.error(
+        'Hubo un error al eliminar usuarios no verificados expirados',
+        error,
+      );
     }
+  }
+
+  private async getUsersByRole(paginationDto: PaginationDto, role: ValidRoles) {
+    const { limit = 5, offset = 0, term } = paginationDto;
+
+    const baseFilter: Prisma.UserWhereInput = {
+      roles: { has: role },
+    };
+
+    const where: Prisma.UserWhereInput = term
+      ? {
+          AND: [
+            baseFilter,
+            {
+              OR: [
+                { fullName: { contains: term, mode: 'insensitive' } },
+                { email: { contains: term, mode: 'insensitive' } },
+              ],
+            },
+          ],
+        }
+      : baseFilter;
+
+    const [total, users] = await Promise.all([
+      this.prisma.user.count({ where }),
+      this.prisma.user.findMany({
+        where,
+        take: limit,
+        skip: offset,
+        orderBy: { createdAt: 'desc' },
+        select: {
+          id: true,
+          fullName: true,
+          email: true,
+          roles: true,
+          isActive: true,
+          createdAt: true,
+        },
+      }),
+    ]);
+
+    return {
+      meta: {
+        count: total,
+        pages: Math.ceil(total / limit),
+      },
+      users,
+    };
   }
 }

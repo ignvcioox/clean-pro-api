@@ -1,7 +1,7 @@
 export const getRecoveryTemplate = (email: string, code: string): string => {
   const year = new Date().getFullYear();
   // URL de tu frontend con los parámetros
-  const resetUrl = `http://localhost:3000/auth/reset-password?code=${code}&email=${email}`;
+  const resetUrl = `http://localhost:3001/auth/recovery-password?code=${code}&email=${email}`;
 
   return `
     <div style="font-family: Arial, sans-serif; text-align: center;">
